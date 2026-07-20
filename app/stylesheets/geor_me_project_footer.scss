@@ -1,0 +1,55 @@
+// First-party geor.me project footer (also mirrored by Zaraz on other hosts).
+.geor-me-project-footer {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: Nabla, system-ui, -apple-system, sans-serif;
+  font-optical-sizing: auto;
+  font-weight: 400;
+  font-style: normal;
+  font-variation-settings: "EDPT" 100, "EHLT" 12;
+  margin-top: 3rem;
+  color: #e5e5e5;
+  background-color: #111111;
+}
+
+.geor-me-project-footer__panel {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.geor-me-project-footer__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 20px;
+  font-size: 12px;
+}
+
+.geor-me-project-footer__label strong {
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.geor-me-project-footer__links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.geor-me-project-footer__link {
+  text-decoration: none;
+  cursor: pointer;
+  color: #e5e5e5;
+
+  &:hover {
+    text-decoration: underline;
+    color: #ffffff;
+  }
+}
+
+.geor-me-project-footer__sep {
+  color: #666666;
+}
