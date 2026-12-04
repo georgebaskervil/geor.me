@@ -11,7 +11,7 @@ ruby "3.3.7"
 gem "aws-sdk-s3", "1.245.2"
 gem "aws-sdk-core", "3.272.0"
 # Keep on age-gate-safe release (1.1271+ still too new for the 7-day rule).
-gem "aws-partitions", "1.1311.0"
+gem "aws-partitions", "1.1314.0"
 gem "better_html"
 gem "bootsnap", "1.26.2", require: false
 gem "feedjira"
