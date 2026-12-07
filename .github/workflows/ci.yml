@@ -93,23 +93,18 @@ jobs:
           [ -n "$uuid" ] || { echo "::error::Coolify did not queue a deployment"; exit 1; }
           echo "uuid=$uuid" >>"$GITHUB_OUTPUT"
 
-      - name: Wait for Coolify deployment to finish
-        env:
-          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
-          DEPLOYMENT_UUID: ${{ steps.deploy.outputs.uuid }}
+      # The API token can queue deploys but not read their status (403), so instead wait until
+      # the live site reports this commit's SHA: proof the new container is serving traffic.
+      - name: Wait for the new container to go live
         run: |
           set -euo pipefail
           for i in $(seq 1 60); do
-            status=$(curl --fail-with-body -sS "https://c.geor.me/api/v1/deployments/${DEPLOYMENT_UUID}" \
-              -H "authorization: Bearer ${COOLIFY_API_TOKEN}" | jq -r '.status // "unknown"') || status="unreachable"
-            echo "deployment ${DEPLOYMENT_UUID}: ${status}"
-            case "$status" in
-              finished) exit 0 ;;
-              failed|cancelled*|error) echo "::error::Coolify deployment ${status}"; exit 1 ;;
-            esac
+            live=$(curl -sS --max-time 15 "https://geor.me/version?ci=${{ github.run_id }}-$i" || true)
+            echo "attempt $i: live version ${live:0:40}"
+            [ "$live" = "${{ github.sha }}" ] && exit 0
             sleep 15
           done
-          echo "::error::Timed out waiting for Coolify deployment"; exit 1
+          echo "::error::geor.me never served ${{ github.sha }} (Coolify deployment ${{ steps.deploy.outputs.uuid }})"; exit 1
 
       - name: Smoke check /up
         run: |

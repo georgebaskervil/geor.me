@@ -120,6 +120,11 @@ RUN groupadd --system --gid 1000 rails \
   && chown -R 1000:1000 log storage tmp /data
 USER 1000:1000
 
+# Served at /version so CI can confirm the new container is the one taking traffic
+# before pruning B2 assets. Last layer so it never invalidates the cache above.
+ARG ASSETS_BUILD_ID=""
+ENV APP_BUILD_SHA="${ASSETS_BUILD_ID}"
+
 # Entrypoint prepares the database.
 ENTRYPOINT ["/rails/bin/docker-entrypoint"]
 
