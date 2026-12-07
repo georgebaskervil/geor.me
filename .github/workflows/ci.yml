@@ -79,6 +79,8 @@ jobs:
 
       - name: Trigger Coolify Redeploy
         run: |
-          curl -X GET "https://c.geor.me/api/v1/deploy?uuid=ugko8skkock08w4sw48s88kg&force=false" \
+          # --fail-with-body: a rejected deploy must fail CI. B2 upload has already pruned
+          # the old build's assets, so a silently skipped redeploy leaves the live site 404ing.
+          curl --fail-with-body -sS -X POST "https://c.geor.me/api/v1/deploy?uuid=ugko8skkock08w4sw48s88kg&force=false" \
             -H "Content-Type: application/json" \
             -H "authorization: Bearer ${{ secrets.COOLIFY_API_TOKEN }}"
