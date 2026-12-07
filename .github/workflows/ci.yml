@@ -71,6 +71,7 @@ jobs:
           DOCKER_BUILDKIT=1 docker build \
             --secret id=b2_key_id,env=B2_ASSETS_KEY_ID \
             --secret id=b2_secret,env=B2_ASSETS_SECRET \
+            --build-arg ASSETS_BUILD_ID=${{ github.sha }} \
             -t quay.io/georgebaskervil/personal_website_rails:latest .
 
       - name: Push to Quay.io
@@ -78,9 +79,53 @@ jobs:
           docker push quay.io/georgebaskervil/personal_website_rails:latest
 
       - name: Trigger Coolify Redeploy
+        id: deploy
+        env:
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
         run: |
-          # --fail-with-body: a rejected deploy must fail CI. B2 upload has already pruned
-          # the old build's assets, so a silently skipped redeploy leaves the live site 404ing.
-          curl --fail-with-body -sS -X POST "https://c.geor.me/api/v1/deploy?uuid=ugko8skkock08w4sw48s88kg&force=false" \
+          set -euo pipefail
+          # Coolify rejects GET here; --fail-with-body + the uuid check make a rejected deploy fail CI.
+          resp=$(curl --fail-with-body -sS -X POST "https://c.geor.me/api/v1/deploy?uuid=ugko8skkock08w4sw48s88kg&force=false" \
             -H "Content-Type: application/json" \
-            -H "authorization: Bearer ${{ secrets.COOLIFY_API_TOKEN }}"
+            -H "authorization: Bearer ${COOLIFY_API_TOKEN}")
+          echo "$resp"
+          uuid=$(jq -r '.deployments[0].deployment_uuid // empty' <<<"$resp")
+          [ -n "$uuid" ] || { echo "::error::Coolify did not queue a deployment"; exit 1; }
+          echo "uuid=$uuid" >>"$GITHUB_OUTPUT"
+
+      - name: Wait for Coolify deployment to finish
+        env:
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          DEPLOYMENT_UUID: ${{ steps.deploy.outputs.uuid }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            status=$(curl --fail-with-body -sS "https://c.geor.me/api/v1/deployments/${DEPLOYMENT_UUID}" \
+              -H "authorization: Bearer ${COOLIFY_API_TOKEN}" | jq -r '.status // "unknown"') || status="unreachable"
+            echo "deployment ${DEPLOYMENT_UUID}: ${status}"
+            case "$status" in
+              finished) exit 0 ;;
+              failed|cancelled*|error) echo "::error::Coolify deployment ${status}"; exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo "::error::Timed out waiting for Coolify deployment"; exit 1
+
+      - name: Smoke check /up
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 10); do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "https://geor.me/up?ci=${{ github.run_id }}-$i" || true)
+            echo "attempt $i: /up -> $code"
+            [ "$code" = 200 ] && exit 0
+            sleep 15
+          done
+          echo "::error::https://geor.me/up never returned 200"; exit 1
+
+      # Only after the new container is confirmed live: drop assets no recent deploy references.
+      - name: Prune stale B2 assets
+        env:
+          B2_ASSETS_KEY_ID: ${{ secrets.B2_ASSETS_KEY_ID }}
+          B2_ASSETS_SECRET: ${{ secrets.B2_ASSETS_SECRET }}
+          B2_ASSETS_BUCKET: geor-me-assets
+        run: scripts/b2-prune-assets.sh "${{ github.sha }}"

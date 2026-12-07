@@ -92,11 +92,15 @@ RUN bundle exec bootsnap precompile app/ lib/
 # Precompile assets with vite (includes Workbox SW → public/service-worker.js)
 RUN SECRET_KEY_BASE_DUMMY=1 ./bin/rails vite:build
 
-# Upload vite output to B2 and strip bulky files from the image (skipped without secrets)
+# Upload vite output to B2 and strip bulky files from the image (skipped without secrets).
+# Upload never deletes: CI prunes stale assets after the deploy is confirmed live, using the
+# key list recorded under ASSETS_BUILD_ID (scripts/b2-prune-assets.sh).
+ARG ASSETS_BUILD_ID=""
 RUN --mount=type=secret,id=b2_key_id \
     --mount=type=secret,id=b2_secret \
     B2_ASSETS_KEY_ID="$(cat /run/secrets/b2_key_id 2>/dev/null || true)" \
     B2_ASSETS_SECRET="$(cat /run/secrets/b2_secret 2>/dev/null || true)" \
+    ASSETS_BUILD_ID="${ASSETS_BUILD_ID}" \
     SECRET_KEY_BASE_DUMMY=1 bundle exec rake vite:upload_to_b2
 
 ENV VITE_ASSETS_B2_ENABLED="1"

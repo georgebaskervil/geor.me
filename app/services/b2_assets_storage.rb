@@ -8,6 +8,8 @@ class B2AssetsStorage
   BUCKET = ENV.fetch("B2_ASSETS_BUCKET", "geor-me-assets")
   REGION = ENV.fetch("B2_ASSETS_REGION", "us-east-005")
   PREFIX = "vite"
+  # Outside PREFIX so build records are never treated as (or pruned as) assets.
+  BUILD_RECORDS_PREFIX = "vite-builds"
   MANIFEST_KEEP_PATTERN = %r{\A\.vite/manifest(-assets)?\.json\z}.freeze
   # feImage in the CRT SVG filter must stay same-origin — Safari rejects cross-origin CDN URLs.
   CRT_DISPLACEMENT_KEEP_PREFIX = "assets/crt-displacement-map"
@@ -103,10 +105,31 @@ class B2AssetsStorage
         uploaded += 1
       end
 
-      pruned = prune_stale_objects!(keys)
+      # Never delete here: the build runs before the deploy, and the live container still
+      # references the previous build's assets. scripts/b2-prune-assets.sh prunes after a
+      # confirmed deploy, using the key list recorded below.
+      record = record_build_keys!(keys)
 
-      puts "[vite:upload_to_b2] uploaded #{uploaded}, skipped #{skipped}, pruned #{pruned} — s3://#{BUCKET}/#{PREFIX}/"
+      puts "[vite:upload_to_b2] uploaded #{uploaded}, skipped #{skipped}#{record ? ", recorded #{record}" : ''} — s3://#{BUCKET}/#{PREFIX}/"
       true
+    end
+
+    # Writes this build's object keys to vite-builds/<id>.txt for the post-deploy prune.
+    # No-op without ASSETS_BUILD_ID (the prune then refuses to run for this build).
+    def record_build_keys!(keys, build_id: ENV.fetch("ASSETS_BUILD_ID", ""))
+      build_id = build_id.to_s.strip
+      if build_id.empty?
+        warn "[vite:upload_to_b2] ASSETS_BUILD_ID not set — build key list not recorded; post-deploy prune will skip"
+        return nil
+      end
+
+      key = build_record_key(build_id)
+      client.put_object(bucket: BUCKET, key: key, body: "#{keys.sort.join("\n")}\n", content_type: "text/plain")
+      key
+    end
+
+    def build_record_key(build_id)
+      "#{BUILD_RECORDS_PREFIX}/#{build_id}.txt"
     end
 
     def strip_from_image!(root: vite_output_dir, full_image: nil)
@@ -217,33 +240,6 @@ class B2AssetsStorage
       head.content_length == local_size && actual_type == expected_type
     rescue Aws::S3::Errors::NotFound
       false
-    end
-
-    def prune_stale_objects!(keep_keys)
-      keep = keep_keys.to_set
-      deleted = 0
-      continuation_token = nil
-
-      loop do
-        response = client.list_objects_v2(
-          bucket: BUCKET,
-          prefix: "#{PREFIX}/",
-          continuation_token: continuation_token
-        )
-
-        Array(response.contents).each do |item|
-          next if keep.include?(item.key)
-
-          client.delete_object(bucket: BUCKET, key: item.key)
-          deleted += 1
-        end
-
-        break unless response.is_truncated
-
-        continuation_token = response.next_continuation_token
-      end
-
-      deleted
     end
   end
 end
